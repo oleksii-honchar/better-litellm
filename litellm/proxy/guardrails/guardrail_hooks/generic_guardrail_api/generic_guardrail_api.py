@@ -313,16 +313,28 @@ class GenericGuardrailAPI(CustomGuardrail):
         http_status_code: int | None = None,
     ) -> GenericGuardrailAPIInputs:
         status_suffix: Final = f" http_status_code={http_status_code}" if http_status_code else ""
+        # Quiet fail-open (owner ruling 2026-12-20, ADHOC-5): the traceback that used
+        # to ride on exc_info is inlined as the exception class and its first message
+        # line, so a fail-open emits exactly ONE log line that does not look like an
+        # exception error. The required fields (guardrail_name, api_base, input_type,
+        # litellm_call_id, litellm_trace_id) stay inline as before.
+        try:
+            error_first_line = str(error).splitlines()[0] if str(error) else ""
+        except Exception:  # defensive: an exception whose __str__ raises must not break fail-open
+            error_first_line = "<unprintable>"
+
         verbose_proxy_logger.critical(
             "Generic Guardrail API error (fail-open). Proceeding without guardrail.%s "
-            "guardrail_name=%s api_base=%s input_type=%s litellm_call_id=%s litellm_trace_id=%s",
+            "guardrail_name=%s api_base=%s input_type=%s litellm_call_id=%s litellm_trace_id=%s "
+            "error_class=%s error=%s",
             status_suffix,
             getattr(self, "guardrail_name", None),
             getattr(self, "api_base", None),
             input_type,
             getattr(logging_obj, "litellm_call_id", None) if logging_obj else None,
             getattr(logging_obj, "litellm_trace_id", None) if logging_obj else None,
-            exc_info=error,
+            type(error).__name__,
+            error_first_line,
         )
         # Keep flow going - treat as action=NONE (no modifications)
         return_inputs: Final[GenericGuardrailAPIInputs] = {}
